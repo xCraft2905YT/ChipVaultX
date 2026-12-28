@@ -1,0 +1,159 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Equal-player architecture (Firebase Spark Plan compatible).
+    // All authenticated users have role == 'player'. There are NO admin roles,
+    // NO custom claims, and NO privileged overrides.
+
+    // Public player profiles (NO private email stored in this collection).
+    match /users/{uid} {
+      // Any authenticated player can read public player profiles and leaderboard data.
+      allow read: if isSignedIn();
+
+      // New account creation must reserve a unique username atomically,
+      // set role == 'player', zero balances, isActive == true, isArchived == false.
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'uid', 'username', 'usernameLowercase', 'role',
+          'balance', 'initialBalance', 'totalCredits', 'totalDebits',
+          'isActive', 'isArchived', 'createdAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.username is string
+        && request.resource.data.usernameLowercase is string
+        && request.resource.data.usernameLowercase == request.resource.data.username.lower()
+        && !(request.resource.data.usernameLowercase in ['system', 'chipvaultx'])
+        && request.resource.data.role == 'player'
+        && request.resource.data.balance == 0
+        && request.resource.data.initialBalance == 0
+        && request.resource.data.totalCredits == 0
+        && request.resource.data.totalDebits == 0
+        && request.resource.data.isActive == true
+        && request.resource.data.isArchived == false
+        && existsAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLowercase))
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLowercase)).data.uid == uid;
+
+      // Players can ONLY update their OWN balance, totalCredits, and totalDebits.
+      // They can NEVER modify another player's document, and can NEVER alter
+      // uid, username, usernameLowercase, role, initialBalance, isActive, isArchived, or createdAt.
+      allow update: if isOwner(uid) && isValidOwnBalanceUpdate();
+
+      allow delete: if false;
+    }
+
+    function isValidOwnBalanceUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let oldBal = resource.data.balance;
+      let newBal = request.resource.data.balance;
+      let oldCred = resource.data.totalCredits;
+      let newCred = request.resource.data.totalCredits;
+      let oldDeb = resource.data.totalDebits;
+      let newDeb = resource.data.totalDebits;
+
+      let isCredit = (newBal > oldBal)
+        && (newCred - oldCred == newBal - oldBal)
+        && (newDeb == oldDeb);
+
+      let isDebit = (newBal < oldBal)
+        && (newDeb - oldDeb == oldBal - newBal)
+        && (newCred == oldCred);
+
+      return affected.hasOnly(['balance', 'totalCredits', 'totalDebits'])
+        && resource.data.role == 'player'
+        && resource.data.isArchived == false
+        && resource.data.isActive == true
+        && newBal is int && newBal >= 0
+        && newCred is int && newCred >= 0
+        && newDeb is int && newDeb >= 0
+        && (isCredit || isDebit);
+    }
+
+    // Private user metadata (email address) — strictly owner only.
+    match /userPrivate/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && request.resource.data.uid == uid;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Atomic case-insensitive username reservation lookup.
+    match /usernames/{usernameLower} {
+      allow get: if true;
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && !(usernameLower in ['system', 'chipvaultx'])
+        && !exists(/databases/$(database)/documents/usernames/$(usernameLower))
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username is string
+        && request.resource.data.username.lower() == usernameLower;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Shared immutable transaction ledger.
+    // Reads: any authenticated player.
+    // Creates: authenticated player ONLY for their OWN account (playerId == createdBy == auth.uid),
+    // atomically cross-validated against users/{auth.uid} via get() and getAfter().
+    match /transactions/{transactionId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() && isValidOwnTransactionCreate(transactionId);
+
+      // Transactions are strictly immutable for all clients.
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    function isValidOwnTransactionCreate(txDocId) {
+      let data = request.resource.data;
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let beforeUser = get(userPath).data;
+      let afterUser = getAfter(userPath).data;
+
+      let matchesCredit = data.type == 'CREDIT'
+        && afterUser.balance == beforeUser.balance + data.amount
+        && afterUser.totalCredits == beforeUser.totalCredits + data.amount
+        && afterUser.totalDebits == beforeUser.totalDebits;
+
+      let matchesDebit = data.type == 'DEBIT'
+        && beforeUser.balance >= data.amount
+        && afterUser.balance == beforeUser.balance - data.amount
+        && afterUser.totalDebits == beforeUser.totalDebits + data.amount
+        && afterUser.totalCredits == beforeUser.totalCredits;
+
+      return data.keys().hasOnly([
+          'transactionId', 'playerId', 'playerUsername',
+          'amount', 'type', 'description',
+          'timestamp', 'createdBy', 'status', 'transactionStatus'
+        ])
+        && data.transactionId == txDocId
+        && data.playerId == request.auth.uid
+        && data.createdBy == request.auth.uid
+        && data.playerUsername == beforeUser.username
+        && data.amount is int && data.amount > 0
+        && data.type in ['CREDIT', 'DEBIT']
+        && data.description is string && data.description.size() > 0 && data.description.size() <= 200
+        && data.timestamp == request.time
+        && data.status == 'COMPLETED'
+        && data.transactionStatus == 'COMPLETED'
+        && exists(userPath)
+        && beforeUser.isArchived == false
+        && beforeUser.isActive == true
+        && (matchesCredit || matchesDebit);
+    }
+  }
+}
