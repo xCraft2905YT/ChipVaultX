@@ -71,7 +71,7 @@ service cloud.firestore {
         && resource.data.role == 'player'
         && resource.data.isArchived == false
         && resource.data.isActive == true
-        && newBal is int && newBal >= 0
+        && newBal is int
         && newCred is int && newCred >= 0
         && newDeb is int && newDeb >= 0
         && (isCredit || isDebit);
@@ -130,7 +130,6 @@ service cloud.firestore {
         && afterUser.totalDebits == beforeUser.totalDebits;
 
       let matchesDebit = data.type == 'DEBIT'
-        && beforeUser.balance >= data.amount
         && afterUser.balance == beforeUser.balance - data.amount
         && afterUser.totalDebits == beforeUser.totalDebits + data.amount
         && afterUser.totalCredits == beforeUser.totalCredits;

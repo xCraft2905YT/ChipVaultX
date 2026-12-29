@@ -205,9 +205,9 @@ fun CloudDashboardScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = FormatUtils.formatChips(balance),
+                        text = FormatUtils.formatBalance(balance),
                         style = MaterialTheme.typography.displaySmall,
-                        color = TextPrimary
+                        color = if (balance < 0L) DebitRed else TextPrimary
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))

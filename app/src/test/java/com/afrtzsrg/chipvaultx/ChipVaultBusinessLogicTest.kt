@@ -90,15 +90,57 @@ class ChipVaultBusinessLogicTest {
     }
 
     @Test
-    fun deductChips_exceedingAvailableBalance_isRejected() = runTest {
-        val playerId = (useCases.addPlayer("devon", "Devon", "5000") as AppResult.Success).data
+    fun deductChips_exceedingAvailableBalance_createsNegativeDebtBalance() = runTest {
+        val playerId = (useCases.addPlayer("devon", "Devon", "200") as AppResult.Success).data
 
-        val overDebit = useCases.deductChips(playerId, "6000", "Too big", availableBalance = 5_000L)
-        assertTrue(overDebit is AppResult.Error)
+        val overDebit = useCases.deductChips(playerId, "500", "Debt buy-in", availableBalance = 200L)
+        assertTrue(overDebit is AppResult.Success)
 
         val player = repository.observePlayerBalance(playerId).first()!!
-        assertEquals(5_000L, player.currentBalance)
-        assertEquals(0, repository.observeTransactionsForPlayer(playerId).first().size)
+        assertEquals(200L, player.initialBalance)
+        assertEquals(0L, player.totalCredits)
+        assertEquals(500L, player.totalDebits)
+        assertEquals(-300L, player.currentBalance)
+        assertEquals(1, repository.observeTransactionsForPlayer(playerId).first().size)
+    }
+
+    @Test
+    fun negativeBalance_edgeCases_exactZero_furtherDebit_andRecovery() = runTest {
+        val playerId = (useCases.addPlayer("maya", "Maya", "500") as AppResult.Success).data
+
+        // Deducting exactly current balance -> 0
+        assertTrue(useCases.deductChips(playerId, "500", "Exact zero", availableBalance = 500L) is AppResult.Success)
+        assertEquals(0L, repository.observePlayerBalance(playerId).first()!!.currentBalance)
+
+        // Deducting when balance is already 0 -> -400
+        assertTrue(useCases.deductChips(playerId, "400", "Zero to debt", availableBalance = 0L) is AppResult.Success)
+        assertEquals(-400L, repository.observePlayerBalance(playerId).first()!!.currentBalance)
+
+        // Deducting when balance is already negative -> -650
+        assertTrue(useCases.deductChips(playerId, "250", "More debt", availableBalance = -400L) is AppResult.Success)
+        assertEquals(-650L, repository.observePlayerBalance(playerId).first()!!.currentBalance)
+
+        // Adding chips when negative (partial recovery) -> -150
+        assertTrue(useCases.addChips(playerId, "500", "Partial repay") is AppResult.Success)
+        assertEquals(-150L, repository.observePlayerBalance(playerId).first()!!.currentBalance)
+
+        // Adding enough to reach exactly 0 -> 0
+        assertTrue(useCases.addChips(playerId, "150", "Break even") is AppResult.Success)
+        assertEquals(0L, repository.observePlayerBalance(playerId).first()!!.currentBalance)
+
+        // Adding to bring back to positive -> +300
+        assertTrue(useCases.addChips(playerId, "300", "Profit") is AppResult.Success)
+        val finalState = repository.observePlayerBalance(playerId).first()!!
+        assertEquals(300L, finalState.currentBalance)
+        assertEquals(950L, finalState.totalCredits)
+        assertEquals(1_150L, finalState.totalDebits)
+    }
+
+    @Test
+    fun deductChips_underflow_isRejectedSafely() = runTest {
+        val playerId = (useCases.addPlayer("edge", "Edge", "0") as AppResult.Success).data
+        val underflow = useCases.deductChips(playerId, "10", "Underflow", availableBalance = Long.MIN_VALUE)
+        assertTrue(underflow is AppResult.Error)
     }
 
     @Test
@@ -262,10 +304,6 @@ class ChipVaultBusinessLogicTest {
         ): AppResult<Long> {
             val player = playersFlow.value.firstOrNull { it.id == playerId }
                 ?: return AppResult.Error("Player not found")
-            val current = computeBalance(player, txFlow.value).currentBalance
-            if (type == TransactionType.DEBIT && amount > current) {
-                return AppResult.Error("Insufficient balance")
-            }
             val id = nextTxId++
             txFlow.value = listOf(
                 TransactionRecord(

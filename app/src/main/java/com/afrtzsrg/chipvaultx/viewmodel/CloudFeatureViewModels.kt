@@ -167,12 +167,14 @@ class CloudPlayerDetailViewModel(
         }
 
         val available = uiState.value.profile?.balance ?: 0L
-        if (type == TransactionType.DEBIT && amount > available) {
-            onResult(
-                AppResult.Error(
-                    "Insufficient balance. Available: ${FormatUtils.formatChips(available)} chips."
-                )
-            )
+        try {
+            if (type == TransactionType.CREDIT) {
+                Math.addExact(available, amount)
+            } else {
+                Math.subtractExact(available, amount)
+            }
+        } catch (_: ArithmeticException) {
+            onResult(AppResult.Error("Transaction amount exceeds supported chip range."))
             return
         }
 

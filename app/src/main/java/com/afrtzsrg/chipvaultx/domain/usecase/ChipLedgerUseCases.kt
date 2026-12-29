@@ -99,10 +99,10 @@ class ChipLedgerUseCases(
             return AppResult.Error("Amount must be greater than zero.")
         }
 
-        if (amount > availableBalance) {
-            return AppResult.Error(
-                "Insufficient balance. Available: ${FormatUtils.formatChips(availableBalance)} chips."
-            )
+        try {
+            Math.subtractExact(availableBalance, amount)
+        } catch (_: ArithmeticException) {
+            return AppResult.Error("Transaction amount exceeds supported chip range.")
         }
 
         return repository.recordTransaction(

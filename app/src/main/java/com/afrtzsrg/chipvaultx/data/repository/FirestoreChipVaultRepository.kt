@@ -266,28 +266,25 @@ class FirestoreChipVaultRepository(
                 val newTotalDebits: Long
 
                 if (type == TransactionType.CREDIT) {
-                    if (currentBalance > Long.MAX_VALUE - amount || totalCredits > Long.MAX_VALUE - amount) {
+                    try {
+                        newBalance = Math.addExact(currentBalance, amount)
+                        newTotalCredits = Math.addExact(totalCredits, amount)
+                    } catch (_: ArithmeticException) {
                         throw TransactionValidationException(
                             "Transaction amount exceeds maximum supported chip balance."
                         )
                     }
-                    newBalance = currentBalance + amount
-                    newTotalCredits = totalCredits + amount
                     newTotalDebits = totalDebits
                 } else {
-                    if (amount > currentBalance) {
+                    try {
+                        newBalance = Math.subtractExact(currentBalance, amount)
+                        newTotalDebits = Math.addExact(totalDebits, amount)
+                    } catch (_: ArithmeticException) {
                         throw TransactionValidationException(
-                            "Insufficient balance. Available: $currentBalance chips."
+                            "Transaction amount exceeds supported chip range."
                         )
                     }
-                    if (totalDebits > Long.MAX_VALUE - amount) {
-                        throw TransactionValidationException(
-                            "Transaction amount exceeds maximum supported debit total."
-                        )
-                    }
-                    newBalance = currentBalance - amount
                     newTotalCredits = totalCredits
-                    newTotalDebits = totalDebits + amount
                 }
 
                 tx.update(

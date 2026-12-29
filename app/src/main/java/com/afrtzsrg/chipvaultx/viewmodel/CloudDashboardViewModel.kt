@@ -103,12 +103,14 @@ class CloudDashboardViewModel(
         }
 
         val currentBalance = uiState.value.myProfile?.balance ?: 0L
-        if (type == TransactionType.DEBIT && amount > currentBalance) {
-            onResult(
-                AppResult.Error(
-                    "Insufficient balance. Available: ${FormatUtils.formatChips(currentBalance)} chips."
-                )
-            )
+        try {
+            if (type == TransactionType.CREDIT) {
+                Math.addExact(currentBalance, amount)
+            } else {
+                Math.subtractExact(currentBalance, amount)
+            }
+        } catch (_: ArithmeticException) {
+            onResult(AppResult.Error("Transaction amount exceeds supported chip range."))
             return
         }
 

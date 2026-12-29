@@ -30,6 +30,7 @@ import com.afrtzsrg.chipvaultx.presentation.components.EmptyStateCard
 import com.afrtzsrg.chipvaultx.presentation.components.RankBadge
 import com.afrtzsrg.chipvaultx.presentation.components.StatusPill
 import com.afrtzsrg.chipvaultx.presentation.components.VaultCard
+import com.afrtzsrg.chipvaultx.presentation.theme.DebitRed
 import com.afrtzsrg.chipvaultx.presentation.theme.EmeraldContainer
 import com.afrtzsrg.chipvaultx.presentation.theme.EmeraldLight
 import com.afrtzsrg.chipvaultx.presentation.theme.RankBronze
@@ -94,9 +95,9 @@ fun CloudLeaderboardScreen(
                             Text("TOTAL ACTIVE POOL", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "${FormatUtils.formatChips(state.totalChipsInPlay)} chips",
+                                text = "${FormatUtils.formatBalance(state.totalChipsInPlay)} chips",
                                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
+                                color = if (state.totalChipsInPlay < 0L) DebitRed else TextPrimary
                             )
                         }
                         Text(
@@ -130,8 +131,9 @@ fun CloudLeaderboardScreen(
                     else -> VaultBorder
                 }
 
-                val sharePercent = if (state.totalChipsInPlay > 0L) {
-                    user.balance.toDouble() / state.totalChipsInPlay.toDouble() * 100.0
+                val positivePool = state.entries.sumOf { it.user.balance.coerceAtLeast(0L) }
+                val sharePercent = if (positivePool > 0L && user.balance > 0L) {
+                    user.balance.toDouble() / positivePool.toDouble() * 100.0
                 } else {
                     0.0
                 }
@@ -176,15 +178,20 @@ fun CloudLeaderboardScreen(
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${String.format("%.1f", sharePercent)}% of active pool",
+                                text = when {
+                                    user.balance < 0L -> "In debt"
+                                    state.totalChipsInPlay > 0L ->
+                                        "${String.format(java.util.Locale.US, "%.1f", sharePercent)}% of active pool"
+                                    else -> "No positive pool"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = if (user.balance < 0L) DebitRed else TextSecondary
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (entry.rank == 1) {
+                                if (entry.rank == 1 && user.balance > 0L) {
                                     Icon(
                                         imageVector = Icons.Rounded.EmojiEvents,
                                         contentDescription = "Leader",
@@ -194,9 +201,13 @@ fun CloudLeaderboardScreen(
                                     Spacer(modifier = Modifier.width(4.dp))
                                 }
                                 Text(
-                                    text = FormatUtils.formatChips(user.balance),
+                                    text = FormatUtils.formatBalance(user.balance),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (entry.rank == 1) RankGold else EmeraldLight
+                                    color = when {
+                                        user.balance < 0L -> DebitRed
+                                        entry.rank == 1 -> RankGold
+                                        else -> EmeraldLight
+                                    }
                                 )
                             }
                             Text(

@@ -192,9 +192,9 @@ fun CloudPlayerDetailScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = FormatUtils.formatChips(profile.balance),
+                        text = FormatUtils.formatBalance(profile.balance),
                         style = MaterialTheme.typography.displaySmall,
-                        color = TextPrimary
+                        color = if (profile.balance < 0L) DebitRed else TextPrimary
                     )
                 }
             }

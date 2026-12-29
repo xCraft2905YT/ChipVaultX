@@ -116,14 +116,14 @@ fun ChipTransactionDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Available Balance",
+                                text = "Current Balance",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
                             Text(
-                                text = "${FormatUtils.formatChips(availableBalance)} chips",
+                                text = "${FormatUtils.formatBalance(availableBalance)} chips",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary
+                                color = if (availableBalance < 0L) DebitRed else TextPrimary
                             )
                         }
                     }
@@ -215,10 +215,14 @@ fun ChipTransactionDialog(
                 }
             } else {
                 val parsedAmount = FormatUtils.parseChipAmount(amountText) ?: 0L
-                val projectedBalance = if (isCredit) {
-                    availableBalance + parsedAmount
-                } else {
-                    availableBalance - parsedAmount
+                val projectedBalance = try {
+                    if (isCredit) {
+                        Math.addExact(availableBalance, parsedAmount)
+                    } else {
+                        Math.subtractExact(availableBalance, parsedAmount)
+                    }
+                } catch (_: ArithmeticException) {
+                    null
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -246,8 +250,12 @@ fun ChipTransactionDialog(
                             )
                             SummaryRow(
                                 "New Balance",
-                                "${FormatUtils.formatChips(projectedBalance)} chips",
-                                TextPrimary
+                                if (projectedBalance != null) {
+                                    "${FormatUtils.formatBalance(projectedBalance)} chips"
+                                } else {
+                                    "Out of range"
+                                },
+                                if (projectedBalance != null && projectedBalance < 0L) DebitRed else TextPrimary
                             )
                             SummaryRow(
                                 "Note",
@@ -277,11 +285,11 @@ fun ChipTransactionDialog(
                         when {
                             parsed == null -> errorMessage = "Enter a valid numeric chip amount."
                             parsed <= 0L -> errorMessage = "Amount must be greater than zero."
-                            !isCredit && parsed > availableBalance -> {
-                                errorMessage = "Insufficient balance. Available: ${FormatUtils.formatChips(availableBalance)} chips."
-                            }
                             isCredit && availableBalance > Long.MAX_VALUE - parsed -> {
                                 errorMessage = "Amount exceeds maximum supported chip balance."
+                            }
+                            !isCredit && availableBalance < Long.MIN_VALUE + parsed -> {
+                                errorMessage = "Amount exceeds supported negative chip range."
                             }
                             else -> {
                                 errorMessage = null

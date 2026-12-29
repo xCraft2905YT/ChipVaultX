@@ -20,6 +20,17 @@ object FormatUtils {
         return numberFormat.format(amount)
     }
 
+    /**
+     * Formats a player balance showing explicit '+' for positive values, '0' for zero,
+     * and '-' for negative debt values (e.g., "+1,500", "0", "-300").
+     */
+    fun formatBalance(amount: Long): String {
+        return when {
+            amount > 0L -> "+${formatChips(amount)}"
+            else -> formatChips(amount)
+        }
+    }
+
     fun formatSignedChips(amount: Long, isCredit: Boolean): String {
         val sign = if (isCredit) "+" else "−"
         return "$sign${formatChips(amount)}"

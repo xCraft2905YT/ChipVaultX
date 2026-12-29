@@ -31,6 +31,7 @@ import com.afrtzsrg.chipvaultx.presentation.components.RankBadge
 import com.afrtzsrg.chipvaultx.presentation.components.StatusPill
 import com.afrtzsrg.chipvaultx.presentation.components.VaultCard
 import com.afrtzsrg.chipvaultx.presentation.components.VaultSearchBar
+import com.afrtzsrg.chipvaultx.presentation.theme.DebitRed
 import com.afrtzsrg.chipvaultx.presentation.theme.EmeraldContainer
 import com.afrtzsrg.chipvaultx.presentation.theme.EmeraldLight
 import com.afrtzsrg.chipvaultx.presentation.theme.EmeraldPrimary
@@ -186,9 +187,13 @@ fun CloudPlayersScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = FormatUtils.formatChips(user.balance),
+                                text = FormatUtils.formatBalance(user.balance),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = if (user.isArchived) TextSecondary else EmeraldLight
+                                color = when {
+                                    user.isArchived -> TextSecondary
+                                    user.balance < 0L -> DebitRed
+                                    else -> EmeraldLight
+                                }
                             )
                             Text(
                                 text = "chips",

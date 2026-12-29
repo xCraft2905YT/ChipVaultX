@@ -181,14 +181,18 @@ class OfflineChipVaultRepository(
 
                 val currentBalance = summary.initialBalance + summary.totalCredits - summary.totalDebits
 
-                if (type == TransactionType.DEBIT && amount > currentBalance) {
+                try {
+                    if (type == TransactionType.CREDIT) {
+                        Math.addExact(currentBalance, amount)
+                        Math.addExact(summary.totalCredits, amount)
+                    } else {
+                        Math.subtractExact(currentBalance, amount)
+                        Math.addExact(summary.totalDebits, amount)
+                    }
+                } catch (_: ArithmeticException) {
                     throw IllegalStateException(
-                        "Insufficient balance. Available: $currentBalance chips."
+                        "Transaction amount exceeds supported chip range."
                     )
-                }
-
-                if (type == TransactionType.CREDIT && currentBalance > Long.MAX_VALUE - amount) {
-                    throw IllegalStateException("Transaction amount exceeds maximum supported balance.")
                 }
 
                 transactionDao.insertTransaction(
